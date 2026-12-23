@@ -40,7 +40,7 @@ graph TD
 | Feature | Detail |
 |---|---|
 | 🔍 **Smart City Search** | Fuzzy city matching — "Mysore", "Mysor", "mysuru" all resolve to Mysuru |
-| 🗺️ **City Alias Normalisation** | 100+ aliases: Bangalore→Bengaluru, Bombay→Mumbai, Gurgaon→Gurugram, Vizag→Visakhapatnam, etc. |
+| 🗺️ **City Alias Normalisation** | 115 city-name mappings (44 alternate aliases): Bangalore→Bengaluru, Bombay→Mumbai, Gurgaon→Gurugram, Vizag→Visakhapatnam, etc. |
 | 📍 **City Dropdown** | Searchable autocomplete dropdown with 91+ Indian cities; keyboard navigation supported |
 | 🌍 **Smart Fallback** | No results in Mysuru? Auto-falls back to Bengaluru → Karnataka → Remote → India with toast message |
 | 🔄 **Parallel Scraping** | ThreadPoolExecutor fetches 6 sources simultaneously |
