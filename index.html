@@ -2361,7 +2361,7 @@
     /* ══════════════════════════════════════════════════════════════════
        CONFIG
     ══════════════════════════════════════════════════════════════════ */
-    const API_HOST = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' || window.location.protocol === 'file:') ? 'http://localhost:5000' : '';
+    const API_HOST = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' || window.location.protocol === 'file:') ? `http://${window.location.hostname || 'localhost'}:5000` : '';
     const API_BASE = `${API_HOST}/api/jobs`;
     const PAGE_SIZE = 15;
 
@@ -2650,8 +2650,9 @@
       }
       row.style.display = 'flex';
       container.innerHTML = history.map(kw =>
-        `<button class="qbtn" onclick="quickSearch('${esc(kw)}')">${esc(kw)}</button>`
+        `<button class="qbtn">${esc(kw)}</button>`
       ).join('');
+      container.querySelectorAll('button').forEach((b, i) => { b.onclick = () => quickSearch(history[i]); });
     }
 
     function saveRecentSearch(kw) {
@@ -2703,6 +2704,17 @@
         inp.type = 'password';
         btn.textContent = '👁️';
       }
+    }
+
+    // fetch() for POST/PUT: gets the CSRF token and sends it back in a header.
+    async function csrfFetch(url, options) {
+      const res = await fetch(`${API_HOST}/api/auth/csrf`, { credentials: 'include' });
+      const { csrf_token } = await res.json();
+      return fetch(url, {
+        ...options,
+        credentials: 'include',
+        headers: { ...options.headers, 'X-CSRF-Token': csrf_token },
+      });
     }
 
     async function checkAuth() {
@@ -2795,7 +2807,7 @@
       if (spin) spin.style.display = 'inline-block';
 
       try {
-        const res = await fetch(`${API_HOST}/api/auth/login`, {
+        const res = await csrfFetch(`${API_HOST}/api/auth/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -2853,7 +2865,7 @@
       if (spin) spin.style.display = 'inline-block';
 
       try {
-        const res = await fetch(`${API_HOST}/api/auth/register`, {
+        const res = await csrfFetch(`${API_HOST}/api/auth/register`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -2881,7 +2893,7 @@
 
     async function doLogout() {
       try {
-        await fetch(`${API_HOST}/api/auth/logout`, {
+        await csrfFetch(`${API_HOST}/api/auth/logout`, {
           method: 'POST',
           credentials: 'include',
         });
@@ -3079,7 +3091,7 @@
     }
 
     function jobCard(j) {
-      const url = esc(j.url || '#');
+      const url = esc(safeUrl(j.url));
       const title = esc(j.title || 'Untitled');
       const company = esc(j.company || 'Unknown');
       const loc = esc(j.location || '');
@@ -3110,7 +3122,7 @@
         '</div>' +
         '<div class="jc-right">' +
         '<span class="src-badge ' + srcCls + '">' + esc(src) + '</span>' +
-        (date ? '<span class="jc-date">' + date + '</span>' : '') +
+        (date ? '<span class="jc-date">' + esc(date) + '</span>' : '') +
         '</div>' +
         '</div>' +
         (desc ? '<div class="jc-desc">' + desc + '</div>' : '') +
@@ -3246,6 +3258,9 @@
       if (diff < 30) return Math.floor(diff / 7) + 'w ago';
       return d;
     }
+    function safeUrl(u) {
+      return /^https?:\/\//i.test(u || '') ? u : '#';
+    }
     function esc(s) {
       return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
         .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -3254,11 +3269,16 @@
     /* ══════════════════════════════════════════════════════════════════
        DOWNLOADS
     ══════════════════════════════════════════════════════════════════ */
+    // Spreadsheets run cells starting with = + - @ as formulas; a leading ' stops that.
+    function csvSafe(v) {
+      const s = String(v || '');
+      return /^\s*[=+\-@]|^[\t\r]/.test(s) ? "'" + s : s;
+    }
     function dlCSV() {
       if (!filtered.length) { toast('No data to download', '⚠️'); return; }
       const cols = ['title', 'company', 'location', 'job_type', 'salary', 'tags', 'date_posted', 'source', 'url'];
       const hdr = cols.join(',');
-      const rows = filtered.map(j => cols.map(c => '"' + (j[c] || '').replace(/"/g, '""') + '"').join(','));
+      const rows = filtered.map(j => cols.map(c => '"' + csvSafe(j[c]).replace(/"/g, '""') + '"').join(','));
       const blob = new Blob([hdr + '\n' + rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
       dl(blob, 'jobs_india_' + iso() + '.csv');
       toast('Downloaded ' + filtered.length + ' jobs as CSV', '✅');
@@ -3318,7 +3338,7 @@
       formData.append('resume', file);
 
       try {
-        const res = await fetch(`${API_HOST}/api/resume/parse`, {
+        const res = await csrfFetch(`${API_HOST}/api/resume/parse`, {
           method: 'POST',
           credentials: 'include',
           body: formData
@@ -3413,7 +3433,7 @@
       // Save user location preference if logged in
       if (currentUser && location && location !== currentUser.preferred_location) {
         try {
-          await fetch(`${API_HOST}/api/auth/profile`, {
+          await csrfFetch(`${API_HOST}/api/auth/profile`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'include',
@@ -3428,7 +3448,7 @@
       setLoading(true);
 
       try {
-        const res = await fetch(`${API_HOST}/api/resume/recommend`, {
+        const res = await csrfFetch(`${API_HOST}/api/resume/recommend`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',

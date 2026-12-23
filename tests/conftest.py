@@ -5,6 +5,29 @@ Loaded automatically by pytest for all test modules in this package.
 from __future__ import annotations
 
 import pytest
+from flask.testing import FlaskClient
+
+from api import app
+from services import rate_limit
+
+
+class CSRFClient(FlaskClient):
+    """Behaves like the frontend: fetches a real token for unsafe requests.
+    CSRF protection stays switched on."""
+
+    def open(self, *args, **kwargs):
+        if kwargs.get("method", "GET") in ("POST", "PUT", "PATCH", "DELETE"):
+            token = super().open("/api/auth/csrf").get_json()["csrf_token"]
+            kwargs["headers"] = {**kwargs.get("headers", {}), "X-CSRF-Token": token}
+        return super().open(*args, **kwargs)
+
+
+app.test_client_class = CSRFClient
+
+
+@pytest.fixture(autouse=True)
+def reset_login_limiter():
+    rate_limit.reset()
 
 
 @pytest.fixture

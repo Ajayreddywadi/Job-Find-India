@@ -56,6 +56,13 @@ DISPLAY_NAMES = {
 _MAX_COL_WIDTH = 60
 
 
+def _neutralise_formula(value):
+    """Stop spreadsheet apps treating scraped text as a formula."""
+    if isinstance(value, str) and (value.lstrip().startswith(("=", "+", "-", "@")) or value.startswith(("\t", "\r"))):
+        return "'" + value
+    return value
+
+
 class DataExporter:
     """Exports a list of job dicts to CSV or Excel files (or in-memory bytes)."""
 
@@ -76,7 +83,7 @@ class DataExporter:
         df = df[cols].rename(columns=DISPLAY_NAMES)
         # Fill any blanks with empty string (avoid NaN in exports)
         df = df.fillna("")
-        return df
+        return df.map(_neutralise_formula)
 
     @staticmethod
     def _apply_excel_formatting(writer: pd.ExcelWriter, df: pd.DataFrame) -> None:

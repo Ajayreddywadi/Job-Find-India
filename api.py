@@ -25,13 +25,18 @@ Serves on: http://localhost:5000
 
 from __future__ import annotations
 
+import hmac
+import io
 import logging
+import secrets
+import zipfile
 
 from flask import Flask, jsonify, request, send_from_directory, session
 from flask_cors import CORS
 
-from config.settings import SECRET_KEY
+from config.settings import CORS_ORIGINS, PRODUCTION, SECRET_KEY
 from database import init_db
+from services import rate_limit
 from scraper import JobAggregator
 from services.auth_service import (
     register_user,
@@ -55,9 +60,34 @@ app = Flask(__name__)
 app.secret_key = SECRET_KEY
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = PRODUCTION
+app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024  # request body cap (resume uploads)
 
 # CORS configuration supporting credentials (cookies/session) for frontend
-CORS(app, supports_credentials=True)
+CORS(app, supports_credentials=True, origins=CORS_ORIGINS)
+
+
+
+# ── CSRF protection ──────────────────────────────────────────────────────────
+@app.before_request
+def csrf_protect():
+    """State-changing requests must echo the token stored in the session."""
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return None
+    expected = session.get("csrf_token", "")
+    sent = request.headers.get("X-CSRF-Token", "")
+    if not expected or not hmac.compare_digest(sent.encode(), expected.encode()):
+        return jsonify({"error": "Invalid or missing CSRF token. Please reload the page."}), 403
+    return None
+
+
+@app.route("/api/auth/csrf")
+def csrf_token():
+    session.setdefault("csrf_token", secrets.token_hex(32))
+    response = jsonify({"csrf_token": session["csrf_token"]})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
 
 # Initialize database schema automatically on module import/startup
 init_db()
@@ -67,6 +97,26 @@ init_db()
 def index():
     logger.info("Serving index.html frontend")
     return send_from_directory(".", "index.html")
+
+
+@app.errorhandler(413)
+def too_large(_error):
+    return jsonify({"error": "File is too large. The limit is 5 MB."}), 413
+
+
+def content_matches_type(filename: str, data: bytes) -> bool:
+    """Check the file's content, not just its extension."""
+    name = filename.lower()
+    if name.endswith(".pdf"):
+        return data.startswith(b"%PDF-")
+    if name.endswith((".docx", ".doc")):
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                unpacked = sum(item.file_size for item in archive.infolist())
+                return "word/document.xml" in archive.namelist() and unpacked <= 20 * 1024 * 1024
+        except zipfile.BadZipFile:
+            return False
+    return b"\0" not in data  # .txt
 
 
 # ── Authentication Endpoints ─────────────────────────────────────────────────
@@ -102,11 +152,19 @@ def auth_login():
     email = data.get("email", "")
     password = data.get("password", "")
 
+    ip, account = request.remote_addr or "", str(email).strip().lower()
+    wait = rate_limit.reserve_attempt(ip, account)
+    if wait:
+        return jsonify({"error": "Too many failed logins. Try again later."}), 429, {"Retry-After": str(wait)}
+
     user, error = authenticate_user(email=email, password=password)
+    if not error:
+        rate_limit.record_success(ip, account)
     if error:
         return jsonify({"error": error}), 401
 
-    # Create authenticated session
+    # Create authenticated session (drop pre-login data, including the old token)
+    session.clear()
     session["user_id"] = user["id"]
     session.permanent = True
     logger.info("Session created for user_id=%d (%s)", user["id"], user["email"])
@@ -181,6 +239,8 @@ def resume_parse():
 
     try:
         file_bytes = file.read()
+        if not content_matches_type(filename, file_bytes):
+            return jsonify({"error": "File content does not match its type, or it unpacks too large."}), 400
         parsed_data = parse_resume(filename, file_bytes)
 
         # Check if user has saved preferred location in DB

@@ -7,6 +7,8 @@ services:
     ports:
       - "5000:5000"
     environment:
+      - SECRET_KEY=${SECRET_KEY:?set SECRET_KEY in your shell or .env}
+      - APP_ENV=${APP_ENV:-development}
       - DEFAULT_TIMEOUT=20
       - MAX_WORKERS=6
       - MAX_RESULTS_PER_SOURCE=50

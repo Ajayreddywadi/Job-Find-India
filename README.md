@@ -57,6 +57,8 @@ graph TD
 ### Option 1: Docker Compose (Recommended)
 Launch the entire stack (Flask backend + Nginx frontend) with a single command:
 ```bash
+# first time only: create a secret (.env is git-ignored)
+echo "SECRET_KEY=$(python -c 'import secrets; print(secrets.token_hex(32))')" > .env
 docker-compose up --build
 ```
 * Frontend available at: `http://localhost:8000`
