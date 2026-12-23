@@ -118,12 +118,32 @@ Fetches and merges job postings concurrently.
 
 ---
 
+## 🔒 Security
+
+The application includes the following security controls:
+
+* **Authentication:** Session-cookie authentication with Werkzeug password hashing. Session cookies use `HttpOnly` and `SameSite=Lax`, and are marked `Secure` in production.
+* **Secret management:** The Flask secret key is read from the environment; production refuses to start without it.
+* **CSRF protection:** State-changing requests must include a valid CSRF token.
+* **CORS allowlist:** Only configured frontend origins can call the API with credentials.
+* **Login rate limiting:** Repeated failed login attempts are limited per IP and email.
+* **Upload validation:** Resume uploads are size-capped and checked by file content, including a DOCX unpacked-size cap.
+* **XSS and link safety:** Job data is escaped before rendering, inline event handlers are avoided, and job links are restricted to `http://` and `https://`.
+* **Export safety:** Spreadsheet formula injection is neutralised in CSV/Excel exports.
+* **Database and input handling:** Parameterised SQL queries and server-side input validation.
+
+These controls are covered by **21 security regression tests** in [`tests/test_security.py`](tests/test_security.py). See [`SECURITY.md`](SECURITY.md) for the security review, Bandit/pip-audit/OWASP ZAP audit notes, and known remaining risks.
+
+---
+
 ## 🧪 Testing
 
 Execute the test suite using `pytest`:
 ```bash
 python -m pytest
 ```
+
+The suite currently contains **113 tests**, including 21 security regression tests.
 
 ---
 
